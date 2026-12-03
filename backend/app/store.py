@@ -32,12 +32,29 @@ class Store:
 
     @contextmanager
     def edit(self, module):
+        # 已在某个模块的写事务中时，复用同一连接/事务写入另一个模块，
+        # 避免嵌套 BEGIN IMMEDIATE 造成的 SQLite 写锁等待（跨模块联动需要原子提交）。
+        active = self.active.get()
+        if active is not None:
+            db, _current_module, _current_records = active
+            records = self.read(db, module)
+            token = self.active.set((db, module, records))
+            try:
+                yield records
+                db.execute(
+                    "UPDATE modules SET records=? WHERE name=?",
+                    (json.dumps(records, ensure_ascii=False), module),
+                )
+            finally:
+                self.active.reset(token)
+            return
+
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             records = self.read(db, module)
             token = self.active.set((db, module, records))
             try:
-                yield
+                yield records
                 db.execute(
                     "UPDATE modules SET records=? WHERE name=?",
                     (json.dumps(records, ensure_ascii=False), module),

@@ -16,6 +16,7 @@ export function useWorkbench(moduleKey: Ref<string>) {
   const rows = ref<EntryRow[]>([])
   const total = ref(0)
   const errorMessage = ref('')
+  const noticeMessage = ref('')
   const filters = ref<Record<string, string>>({})
   const filterFields = meta.fields.slice(0, 3)
   const showCreate = ref(false)
@@ -33,17 +34,19 @@ export function useWorkbench(moduleKey: Ref<string>) {
   const selectedRow = ref<EntryRow | null>(null)
   const rowCrossChain = ref<any>(null)
 
-  const stats = computed(() => [
-    { label: meta.metrics[0], value: total.value },
-    { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
-    {
-      label: meta.metrics[2],
-      value: rows.value.filter(
-        (row) => row.status === (meta.statuses.includes('已确认')
-          ? '已确认' : meta.statuses[meta.statuses.length - 1])
-      ).length,
-    },
-  ])
+  const stats = computed(() => {
+    const thirdStatus = meta.metricStatuses?.third
+      ?? (meta.statuses.includes('已确认') ? '已确认' : meta.statuses[meta.statuses.length - 1])
+    const secondStatus = meta.metricStatuses?.second ?? meta.statuses[1]
+    return [
+      { label: meta.metrics[0], value: total.value },
+      { label: meta.metrics[1], value: rows.value.filter((row) => row.status === secondStatus).length },
+      {
+        label: meta.metrics[2],
+        value: rows.value.filter((row) => row.status === thirdStatus).length,
+      },
+    ]
+  })
 
   const statusSummary = computed(() =>
     meta.statuses.map((status) => ({
@@ -133,9 +136,11 @@ export function useWorkbench(moduleKey: Ref<string>) {
   async function submitCreate() {
     creating.value = true
     errorMessage.value = ''
+    noticeMessage.value = ''
     try {
       const result = await createEntry(meta.key, createValues.value)
       if (!result.ok) throw new Error(result.message)
+      noticeMessage.value = result.message || '登记成功'
       showCreate.value = false
       await reload()
     } catch (error) {
@@ -147,9 +152,11 @@ export function useWorkbench(moduleKey: Ref<string>) {
 
   async function runAction(action: string, row: EntryRow) {
     errorMessage.value = ''
+    noticeMessage.value = ''
     try {
       const result = await applyAction(meta.key, Number(row.id), action)
       if (!result.ok) throw new Error(result.message)
+      noticeMessage.value = result.message || '操作完成'
       await reload()
     } catch (error) {
       errorMessage.value = error instanceof Error ? error.message : '操作失败'
@@ -204,6 +211,7 @@ export function useWorkbench(moduleKey: Ref<string>) {
     rows,
     total,
     errorMessage,
+    noticeMessage,
     filters,
     filterFields,
     showCreate,

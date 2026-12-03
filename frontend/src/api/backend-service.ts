@@ -38,10 +38,40 @@ export async function runAction(
   key: string,
   id: number,
   action: string,
+  remark?: string,
 ): Promise<ActionResult> {
   const response = await request(`/api/${key}/${id}/actions`, {
     method: 'POST',
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, remark: remark ?? null }),
+  })
+  return await response.json()
+}
+
+export async function updateEntry(
+  key: string,
+  id: number,
+  values: Record<string, string | number>,
+): Promise<ActionResult> {
+  const response = await request(`/api/${key}/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ values }),
+  })
+  return await response.json()
+}
+
+export async function fetchStatDiagnosis(entryId: number): Promise<any> {
+  const response = await request(`/api/parameter_stat/${entryId}/diagnosis`)
+  if (!response.ok) throw new Error('缺项诊断读取失败')
+  return await response.json()
+}
+
+export async function createSupplementForStat(
+  entryId: number,
+  values: Record<string, string> = {},
+): Promise<ActionResult> {
+  const response = await request(`/api/parameter_stat/${entryId}/supplement`, {
+    method: 'POST',
+    body: JSON.stringify({ values }),
   })
   return await response.json()
 }

@@ -67,10 +67,16 @@ CROSS_REF_MAP: dict[str, dict[str, Any]] = {
         "child_key": "剖面编号",
     },
     "parameter_stat": {
-        "parent": "stratum_layer",
+        "parent": "borehole_record",
         "parent_label": "统计范围",
-        "parent_field": "层序编号",
-        "child_key": "参数名称",
+        "parent_field": "钻孔编号",
+        "child_key": "统计编号",
+    },
+    "test_supplement": {
+        "parent": "parameter_stat",
+        "parent_label": "关联统计",
+        "parent_field": "统计编号",
+        "child_key": "补件编号",
     },
     "rock_sample": {
         "parent": "borehole_record",
@@ -173,27 +179,48 @@ class BaseModuleService:
     def get_entry(self, entry_id: int) -> dict[str, Any] | None:
         return store.find(self.MODULE, entry_id)
 
-    def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    def update_entry(
+        self, entry_id: int, values: dict[str, Any]
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        """更新已有记录的登记字段（如在试验工单上补录结果）。
+
+        只允许写入 LIST_FIELDS 与子类声明的 EDITABLE_FIELDS，状态流转仍走动作接口。
+        """
+        editable = set(self.LIST_FIELDS) | set(getattr(self, "EDITABLE_FIELDS", []))
+        with store.edit(self.MODULE):
+            entry = store.find(self.MODULE, entry_id)
+            if entry is None:
+                return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
+            for field, value in values.items():
+                if field in editable:
+                    entry[field] = value
+            return entry, None
+
+    def create_entry(
+        self, values: dict[str, Any]
+    ) -> tuple[dict[str, Any] | None, list[str], str | None]:
         with store.edit(self.MODULE):
             return self._create_entry(values)
 
-    def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    def _create_entry(
+        self, values: dict[str, Any]
+    ) -> tuple[dict[str, Any] | None, list[str], str | None]:
         missing = [
             field for field in self.REQUIRED_FIELDS
             if not str(values.get(field) or "").strip()
         ]
         if missing:
-            return None, ["register_missing_" + field for field in missing]
+            return None, ["register_missing_" + field for field in missing], None
 
         # 跨模块引用验证：新增记录时父模块引用须存在
         ref_err = self._validate_parent_reference(values)
         if ref_err:
-            return None, [ref_err]
+            return None, [ref_err], None
 
         # 设备校验：若当前模块依赖设备标定状态
         equip_err = self._validate_equipment_status(values)
         if equip_err:
-            return None, [equip_err]
+            return None, [equip_err], None
 
         rows = store.rows(self.MODULE)
         entry = {"id": max((int(row.get("id", 0)) for row in rows), default=0) + 1}
@@ -202,13 +229,17 @@ class BaseModuleService:
         entry["pending"] = True
         entry["abnormal"] = False
         rows.append(entry)
-        return entry, []
+        return entry, [], None
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def run_action(
+        self, entry_id: int, action: str, remark: str | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
         with store.edit(self.MODULE):
-            return self._run_action(entry_id, action)
+            return self._run_action(entry_id, action, remark)
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def _run_action(
+        self, entry_id: int, action: str, remark: str | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
         entry = store.find(self.MODULE, entry_id)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
